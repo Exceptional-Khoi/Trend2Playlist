@@ -71,6 +71,8 @@ def resources(scope,source):
          'QA_NAMESPACE':ns,'QA_RUN_ID':run}
     cm('music-env',env)
     spark_files={p.name:p.read_text(encoding='utf-8') for p in (source/'spark').glob('*.py')}
+    spark_files['insights.py']=(source/'serving/insights.py').read_text(encoding='utf-8')
+    spark_files['qa_retention.py']=(source/'tests/cloud/qa_retention.py').read_text(encoding='utf-8')
     spark_files['submit.sh']=(source/'spark/submit.sh').read_text(encoding='utf-8').replace('\r\n','\n')
     spark_files.update({p.name:p.read_text(encoding='utf-8') for p in (source/'shared').glob('*.py')})
     cm('spark-code',spark_files)

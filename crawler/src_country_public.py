@@ -10,7 +10,6 @@ from urllib.parse import quote, urlsplit
 
 from common import TOPIC_CHARTS, chart_entry, crawl_markets, track_fields
 
-MARKETS = 'vn,th,id,us,jp,kr,sg,my,ph,tw,hk,in,au,nz,gb,de,fr,it,es,nl,se,no,fi,dk,pl,ca,mx,br,ar,cl,co,pe,za,tr,at,be,ch,pt,ie,gr,cz,hu,ro,bg,ua,eg,sa,ae,il,ng,ke,ma,pk,lk,kh,kz,rs,hr,sk,lt,lv,ee,is,lu,mt,cy,do,ec,cr,pa,uy,gt,hn,sv,bo,py'
 
 
 def chart_limit():

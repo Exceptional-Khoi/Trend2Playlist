@@ -16,6 +16,8 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from country_markets import configured_country_markets
+
 # Kafka topics (tạo sẵn bởi Job kafka-init-topics)
 TOPIC_CHARTS = os.getenv("TOPIC_CHARTS", "music.charts")
 TOPIC_PLAYLISTS = os.getenv("TOPIC_PLAYLISTS", "music.playlists")
@@ -244,11 +246,7 @@ def crawl_markets(session, crawled_ms, fetch_chart):
     failed = []
     # Stop a globally blocked provider; unsupported individual countries are skipped.
     blocked = 0
-    default_markets = 'vn,th,id,us,jp,kr,sg,my,ph,tw,hk,in,au,nz,gb,de,fr,it,es,nl,se,no,fi,dk,pl,ca,mx,br,ar,cl,co,pe,za,tr,at,be,ch,pt,ie,gr,cz,hu,ro,bg,ua,eg,sa,ae,il,ng,ke,ma,pk,lk,kh,kz,rs,hr,sk,lt,lv,ee,is,lu,mt,cy,do,ec,cr,pa,uy,gt,hn,sv,bo,py'
-    for country in os.getenv('COUNTRY_MARKETS', default_markets).split(','):
-        country = country.strip().lower()
-        if not re.fullmatch('[a-z]{2}', country):
-            raise ValueError('Invalid country ISO')
+    for country in configured_country_markets():
         count = 0
         interrupted = False
         try:

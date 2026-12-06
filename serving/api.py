@@ -25,6 +25,7 @@ import insights
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "shared"))
+import materialized_insights  # noqa: E402
 from provinces import PROVINCE_BY_CODE, PROVINCES  # noqa: E402
 from textnorm import norm_text  # noqa: E402
 
@@ -105,8 +106,8 @@ def now_ms():
 
 def insight_backend():
     mode = os.getenv('INSIGHT_BACKEND', 'archive')
-    if mode not in ('archive', 'elasticsearch'):
-        raise HTTPException(503, 'INSIGHT_BACKEND phải là archive hoặc elasticsearch')
+    if mode not in ('archive', 'elasticsearch', 'materialized'):
+        raise HTTPException(503, 'INSIGHT_BACKEND phải là archive, elasticsearch hoặc materialized')
     return mode
 
 
@@ -123,8 +124,12 @@ async def health():
         out["elasticsearch"] = r.json().get("status")
         if out['elasticsearch'] not in ('green', 'yellow'):
             raise ValueError('Elasticsearch not ready')
+        if mode == 'materialized':
+            generation = await materialized_insights.read_generation(es)
+            await materialized_insights.manifest(es, generation)
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(503, 'Elasticsearch chưa sẵn sàng') from e
+        detail = 'Batch Analytics chưa sẵn sàng' if mode == 'materialized' else 'Elasticsearch chưa sẵn sàng'
+        raise HTTPException(503, detail) from e
     return out
 
 
@@ -441,6 +446,22 @@ async def insight_api(feature: str, days: int = Query(30, ge=1, le=365), as_of: 
 
 
 async def execute_insight(feature, days, as_of, cs, chart_date, top_n, track, genre, mode, response_key):
+    if mode == 'materialized':
+        try:
+            generation = await materialized_insights.read_generation(es)
+            key = (*response_key, generation)
+            hit = _cache.get(key)
+            if hit and time.time() - hit[0] < 20:
+                return hit[1]
+            result = await materialized_insights.read(es, generation, feature, days, as_of, track, cs)
+        except (httpx.HTTPError, TimeoutError, materialized_insights.BatchUnavailable) as exc:
+            raise HTTPException(503, 'Batch Analytics chưa sẵn sàng. Kiểm tra phiên bản đang phục vụ.') from exc
+        except materialized_insights.BatchResultTooLarge as exc:
+            raise HTTPException(422, 'Kết quả vượt ngân sách bộ nhớ. Hãy chọn khoảng ngày ngắn hơn.') from exc
+        except (ValueError, TypeError, KeyError, OverflowError) as exc:
+            raise HTTPException(422, 'Dữ liệu Batch Analytics không đúng schema') from exc
+        cache_insight_result(key, result)
+        return result
     # A matching request may have completed while this one waited for its turn.
     if mode == 'elasticsearch':
         hit = _cache.get(response_key)
@@ -509,11 +530,15 @@ async def execute_insight(feature, days, as_of, cs, chart_date, top_n, track, ge
         raise HTTPException(422, f'Dữ liệu không đúng schema: {type(exc).__name__}')
     result['data'] = metadata
     if mode == 'elasticsearch':
-        keys = [k for k in _cache if isinstance(k, tuple) and k and k[0] == 'insight-response']
-        for key in sorted(keys, key=lambda k: _cache[k][0])[:-3]:
-            _cache.pop(key, None)
-        _cache[response_key] = (time.time(), result)
+        cache_insight_result(response_key, result)
     return result
+
+
+def cache_insight_result(key, result):
+    _cache[key] = (time.time(), result)
+    keys = [k for k in _cache if isinstance(k, tuple) and k and k[0] == 'insight-response']
+    for old in sorted(keys, key=lambda k: _cache[k][0])[:-4]:
+        _cache.pop(old, None)
 
 class CommentRequest(BaseModel):
     track: str = Field(min_length=1, max_length=1024)
@@ -528,7 +553,7 @@ async def comment_tracks(days: int = Query(7, ge=1, le=365), as_of: Optional[dat
                          sort: Literal['recent','popular','all'] = 'all'):
     start, end = comment_topics.bounds(as_of, days)
     try:
-        backend = es if insight_backend() == 'elasticsearch' else None
+        backend = None if insight_backend() == 'archive' else es
         tracks = await comment_topics.select_comments(backend,start,end,None,sort,0)
         if not tracks and as_of is None:
             latest = await comment_topics.latest_day(backend, sort)
@@ -545,7 +570,7 @@ async def comment_tracks(days: int = Query(7, ge=1, le=365), as_of: Optional[dat
 async def comment_report(request: CommentRequest):
     start, end = comment_topics.bounds(request.as_of, request.days)
     try:
-        rows = await comment_topics.select_comments(es if insight_backend()=='elasticsearch' else None,
+        rows = await comment_topics.select_comments(None if insight_backend() == 'archive' else es,
                                                    start,end,request.track,request.sort,request.limit)
         if not rows:
             raise HTTPException(404,'Chưa có bình luận cho lựa chọn này.')

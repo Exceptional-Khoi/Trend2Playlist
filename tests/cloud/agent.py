@@ -197,11 +197,16 @@ def producer():
         max_block_ms=15000,key_serializer=lambda x:str(x).encode('utf-8'))
 
 
-def publish(messages):
+def publish(messages, rate=None):
+    if rate is not None and (type(rate) is not int or not 1 <= rate <= 30):
+        raise ValueError('Owned benchmark rate must be 1 through 30 messages per second')
+    pacing_started = time.monotonic()
     if len(messages)>100:raise ValueError('At most100 messages per RPC')
     p=producer();acks=[]
     try:
         for i,message in enumerate(messages):
+            if rate:
+                threading.Event().wait(max(0, pacing_started + i / rate - time.monotonic()))
             topic=message['topic']
             if topic not in TOPICS:raise ValueError('Unknown owned topic')
             raw=message.get('raw')
@@ -255,7 +260,7 @@ def end_offsets():
 def invoke(op,args):
     global FIXTURE
     if op=='http':return http(args.get('method','GET'),args['url'],args.get('body'),min(args.get('timeout',20),30))
-    if op=='publish':return publish(args['messages'])
+    if op=='publish':return publish(args['messages'], args.get('rate'))
     if op=='observe':return observe(args['positions'])
     if op=='end_offsets':return end_offsets()
     if op=='hdfs_records':return hdfs_records()

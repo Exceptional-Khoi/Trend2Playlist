@@ -1,0 +1,44 @@
+# Enable only after a one-off generation has been inspected.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: batch-insights
+  namespace: music
+spec:
+  schedule: "55 */3 * * *"
+  timeZone: Asia/Ho_Chi_Minh
+  suspend: true
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: {app: batch-insights}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: driver
+              image: apache/spark:3.5.9-scala2.12-java17-python3-ubuntu
+              command: ["/bin/bash", "-c"]
+              args:
+                - 'exec bash /opt/app/submit.sh batch_insights.py batch-insights 1 --publish --retention dry-run'
+              envFrom: [{configMapRef: {name: music-env}}]
+              env:
+                - name: POD_IP
+                  valueFrom: {fieldRef: {fieldPath: status.podIP}}
+                - {name: DRIVER_MEMORY, value: "700m"}
+              resources:
+                requests: {cpu: 200m, memory: 1Gi}
+                limits: {cpu: "1", memory: 1400Mi}
+              volumeMounts:
+                - {name: code, mountPath: /opt/app, readOnly: true}
+          volumes:
+            - name: code
+              configMap: {name: spark-code}

@@ -47,3 +47,15 @@ def test_render_never_creates_billable_storage_or_external_service():
 
 @pytest.mark.parametrize('value,expected',[('100m',.1),('100000000n',.1),('100000u',.1),('2',2)])
 def test_cpu_units_cannot_bypass_guard(value,expected):assert quantity(value,'cpu')==pytest.approx(expected)
+
+def test_batch_write_fault_keeps_post_search_available():
+    from .es_gate import blocks_batch_write
+
+    alias = 'music-insights-batch-active'
+    index = '/' + alias + '-v-qa1'
+    assert blocks_batch_write('PUT', index, alias)
+    assert blocks_batch_write('POST', index + '/_bulk?refresh=true', alias)
+    assert not blocks_batch_write('POST', index + '/_search', alias)
+    assert not blocks_batch_write('POST', index + '/_count', alias)
+    assert not blocks_batch_write('GET', '/_alias/' + alias, alias)
+    assert not blocks_batch_write('PUT', '/music-other-v-qa1', alias)

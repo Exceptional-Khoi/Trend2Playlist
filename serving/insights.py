@@ -12,6 +12,9 @@ import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+LIFECYCLE_NOTE = 'Lần đầu quan sát trong cửa sổ được chọn không phải ngày phát hành. Luật ổn định: dao động ≤3 hạng trong 3 kỳ.'
+PLAYLIST_NOTE = 'Đếm playlist khác nhau đã quan sát trong khoảng chọn; gồm playlist nhỏ, chưa phân loại và bản sao BXH. Mỗi playlist ghi rõ nguồn, loại và lần thấy gần nhất; không khẳng định đây là lịch sử đầy đủ.'
+COUNTRY_NOTE = 'Bài nổi bật dựa trên điểm thứ hạng trung bình của các BXH/nguồn có dữ liệu trong kỳ. Không phải thị phần lượt nghe toàn cầu; nước không có dữ liệu không được gán số 0.'
 
 
 
@@ -152,8 +155,13 @@ def complete(rows):
 
 
 def analyze_track_lifecycle(records, track_key=None):
+    return lifecycle_from_snapshots(chart_snapshots(records), track_key)
+
+
+def lifecycle_from_snapshots(snapshots, track_key=None):
+    """Apply the lifecycle rules to ordered, selected captures."""
     groups = defaultdict(list)
-    for rows in chart_snapshots(records):
+    for rows in snapshots:
         groups[chart_group(rows[0])].append(rows)
     output = []
     for group, snapshots in groups.items():
@@ -190,7 +198,7 @@ def analyze_track_lifecycle(records, track_key=None):
                            'tracking_days': (times[-1] - times[0]).days if times else 0,
                            'history': [{'period': r.get('source_period'), 'rank': r['rank'],
                                         'crawled_at': timestamp(r).isoformat() if timestamp(r) else None} for r in sorted(observations, key=lambda r: str(r.get('source_period') or ''))]})
-    return {'items': output, 'note': 'Lần đầu quan sát trong cửa sổ được chọn không phải ngày phát hành. Luật ổn định: dao động ≤3 hạng trong 3 kỳ.'}
+    return {'items': output, 'note': LIFECYCLE_NOTE}
 
 
 def analyze_playlist_exposure(records, genre=None):
@@ -323,6 +331,9 @@ def playlist_link(row):
 
 
 def playlist_ranking(records):
+    def capture_order(row):
+        return (timestamp(row) or datetime.min.replace(tzinfo=timezone.utc), canonical(row))
+
     captures = defaultdict(list)
     playlist_metadata = {}
     for row in records:
@@ -332,14 +343,14 @@ def playlist_ranking(records):
             captures[(row.get('source'), row['playlist_id'], timestamp(row))].append(row)
             if playlist_link(row):
                 old = playlist_metadata.get((row.get('source'), row['playlist_id']))
-                if old is None or (timestamp(row) and timestamp(row) >= timestamp(old)):
+                if old is None or capture_order(row) > capture_order(old):
                     playlist_metadata[row.get('source'), row['playlist_id']] = row
     memberships = defaultdict(dict)
     songs = {}
     for (source, playlist, _), rows in captures.items():
         observed = len({identity(r) for r in rows})
         reported = max((r['playlist_size'] for r in rows if type(r.get('playlist_size')) is int), default=0)
-        for row in rows:
+        for row in sorted(rows, key=canonical):
             key = song_key(row)
             pos = row.get('position')
             entry = {'id': playlist, 'name': row.get('playlist_name') or playlist, 'source': source,
@@ -349,12 +360,20 @@ def playlist_ranking(records):
             previous = memberships[key].get((source, playlist))
             if previous is None or (entry['last_seen'] or '') >= (previous['last_seen'] or ''):
                 memberships[key][source, playlist] = entry
-            songs[key] = song_info(row)
-    items = [dict(songs[k], playlist_count=len(memberships[k]),
-                  playlists=sorted(memberships[k].values(), key=lambda p: (p['source'] or '', p['name'])))
+            info = song_info(row)
+            order = (capture_order(row)[0], canonical(info))
+            if key not in songs or order >= songs[key][0]:
+                songs[key] = (order, info)
+    items = [dict(songs[k][1], playlist_count=len(memberships[k]),
+                  playlists=sorted(memberships[k].values(), key=lambda p: (p['source'] or '', p['name'], p['id'])))
              for k in sorted(songs, key=lambda k: (-len(memberships[k]), k))]
     return {'items': items, 'unique_playlists': len({pair for values in memberships.values() for pair in values}),
-            'note': 'Đếm playlist khác nhau đã quan sát trong khoảng chọn; gồm playlist nhỏ, chưa phân loại và bản sao BXH. Mỗi playlist ghi rõ nguồn, loại và lần thấy gần nhất; không khẳng định đây là lịch sử đầy đủ.'}
+            'note': PLAYLIST_NOTE}
+
+
+def winner_by_score(scores):
+    # The raw and per-day reducers add the same terms in different groupings.
+    return min(scores, key=lambda song: (-round(scores[song], 12), song))
 
 
 def country_winners(records, countries, days, end):
@@ -407,14 +426,14 @@ def country_winners(records, countries, days, end):
         if countries and country not in countries:
             continue
         scores = totals[country]
-        winner = min(scores, key=lambda k: (-scores[k], k))
+        winner = winner_by_score(scores)
         items.append(dict(songs[country, winner], country=country, score=scores[winner]/counts[country],
                           sources=sorted(country_sources[country]), source_count=len(country_sources[country]),
                           observed_days=counts[country], chart_date=latest[country],
                           charts=list(details[country].values())))
     return {'items': items, 'available_countries': sorted(totals),
             'sources': sorted({s for values in country_sources.values() for s in values}),
-            'note': 'Bài nổi bật dựa trên điểm thứ hạng trung bình của các BXH/nguồn có dữ liệu trong kỳ. Không phải thị phần lượt nghe toàn cầu; nước không có dữ liệu không được gán số 0.'}
+            'note': COUNTRY_NOTE}
 
 
 def analyze(records, feature, days=30, as_of=None, **params):

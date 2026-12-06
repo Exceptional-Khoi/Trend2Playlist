@@ -1,4 +1,4 @@
-# SPEED LAYER: 1 driver Spark Structured Streaming chạy liên tục (5 query, xem spark/speed_layer.py).
+# SPEED LAYER: 1 driver Spark Structured Streaming chạy liên tục (7 query, xem spark/speed_layer.py).
 # Pod chết -> Deployment tạo lại -> Spark đọc checkpoint trên HDFS và chạy tiếp từ offset Kafka cuối.
 apiVersion: v1
 kind: Service
@@ -42,8 +42,8 @@ spec:
           ports:
             - { name: ui, containerPort: 4040 }
           resources:
-            requests: { cpu: 300m, memory: 1Gi }
-            limits: { memory: 1400Mi }
+            requests: { cpu: 300m, memory: 1536Mi }
+            limits: { memory: 2Gi }
           volumeMounts:
             - { name: code, mountPath: /opt/app }
       volumes:

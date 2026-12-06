@@ -27,7 +27,7 @@ def ui(browser):
     page = browser.new_page(viewport={'width':1280,'height':800})
     errors = []
     page.on('pageerror', lambda error:errors.append(str(error)))
-    state = {'pending':[], 'defer':None, 'fail':None, 'report_fail':False, 'size':1}
+    state = {'pending':[], 'defer':None, 'fail':None, 'report_fail':False, 'size':1, 'lifecycle_status':'rising'}
     attack = '<img src=x onerror="window.qaAttack=1">'
     def route(request):
         path = urlparse(request.request.url).path
@@ -59,7 +59,7 @@ def ui(browser):
                                      'url':'javascript:alert(1)'} for i in range(state['size'])]}
             else:
                 payload = {'items':[{'title':attack, 'source':'spotify', 'chart_id':'daily_vn','country':'VN',
-                                     'best_rank':1,'status':'rising','history':[]}]}
+                                     'best_rank':1,'status':state['lifecycle_status'],'history':[]}]}
             return request.fulfill(json=payload)
         request.abort()
     page.route('**/*', route)
@@ -68,6 +68,21 @@ def ui(browser):
     page.wait_for_function("document.querySelectorAll('tbody tr').length===1")
     yield page, state, errors
     page.close()
+
+
+def test_vietnamese_date_and_insufficient_lifecycle_label(ui):
+    page, state, errors = ui
+    state['lifecycle_status'] = 'insufficient_data'
+    field = page.locator('#as-of')
+    field.fill('31/02/2026')
+    page.locator('#refresh').click()
+    assert not field.evaluate('(input)=>input.checkValidity()')
+    field.fill('03122026')
+    with page.expect_request('**/api/insights/lifecycle?*as_of=2026-12-03*'):
+        page.locator('#refresh').click()
+    page.get_by_text('Chưa đủ lịch sử để xác định xu hướng', exact=False).first.wait_for()
+    assert field.input_value() == '03/12/2026'
+    assert not errors
 
 
 @case('N-UI-001', 'Every active feature renders and untrusted strings remain text', priority='P0',

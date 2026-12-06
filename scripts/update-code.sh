@@ -12,8 +12,9 @@ cm() {
   kubectl -n "$NS" create configmap "$name" "$@" --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
 }
 cm crawler-code --from-file=crawler/ "${SHARED[@]}"
-cm spark-code --from-file=spark/ "${SHARED[@]}"
-cm serving-code --from-file=serving/api.py --from-file=serving/insights.py --from-file=serving/comment_topics.py --from-file=serving/es_setup.py --from-file=serving/requirements.txt "${SHARED[@]}"
+VIEWS=(--from-file=shared/batch_insight_views.py --from-file=serving/insights.py)
+cm spark-code --from-file=spark/ "${VIEWS[@]}" "${SHARED[@]}"
+cm serving-code --from-file=serving/api.py --from-file=serving/comment_topics.py --from-file=serving/es_setup.py --from-file=serving/materialized_insights.py --from-file=serving/requirements.txt "${VIEWS[@]}" "${SHARED[@]}"
 cm dashboard-static --from-file=serving/static/
 # Earlier manual ConfigMap patches may own these keys, so apply alone can retain
 # them even after the obsolete files are deleted from the source tree.

@@ -54,8 +54,6 @@ def main():
     parser.add_argument('--collect-only',action='store_true')
     parser.add_argument('--prepare-only',action='store_true',help='Readiness and cleanup, no test execution')
     args=parser.parse_args();os.chdir(SOURCE)
-    if args.mode=='gke-performance' and not args.collect_only:
-        parser.error('BLOCKED: CP-001/CP-002 are deferred; no executable load/soak cases. No cloud resources created.')
     import pytest
     report=args.report_dir.resolve();report.mkdir(parents=True,exist_ok=True)
     if args.collect_only:

@@ -17,6 +17,7 @@ import time
 from pyspark.sql import Window
 from pyspark.sql import functions as F
 
+from driver_telemetry import emit_memory, emit_progress
 from jobs_common import (CKPT, COMMENT_SCHEMA, CHART_SCHEMA, EVENT_SCHEMA, KAFKA_BOOTSTRAP, LAKE, TOPICS,
                          es_put, es_write, es_write_latest, get_spark, mention_udf, mention_weight_col, now_ms, read_view)
 
@@ -280,6 +281,7 @@ print("Started streaming queries:", [q.name for q in started], flush=True)
 
 def report_progress():
     """Ghi throughput từng query vào ES (music-metrics) để theo dõi khi test scalability."""
+    emit_memory(spark)
     for q in spark.streams.active:
         p = q.lastProgress
         if not p:
@@ -288,6 +290,7 @@ def report_progress():
                "input_rps": round(p.get("inputRowsPerSecond") or 0.0, 2),
                "processed_rps": round(p.get("processedRowsPerSecond") or 0.0, 2),
                "duration_ms": (p.get("durationMs") or {}).get("triggerExecution"), "ts_ms": now_ms()}
+        emit_progress(p)
         print("PROGRESS", doc, flush=True)
         try:
             es_put("music-metrics", q.name, doc)

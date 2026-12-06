@@ -2,14 +2,41 @@
 const $=s=>document.querySelector(s), el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const titles={home:['🔥 Xu hướng nổi bật',''],lifecycle:['Thứ hạng bài hát',''],playlists:['Bài hát trong playlist',''],countries:['Bản đồ âm nhạc',''],comments:['Khán giả nói gì?','']};
 const platforms={spotify:'Spotify',zing:'Zing MP3',apple_music:'Apple Music',itunes:'iTunes Store',youtube:'YouTube',kkbox:'KKBOX'};
-const labels={insufficient_data:'Chưa đủ lịch sử',rising:'Tăng hạng',falling:'Giảm hạng',stable:'Ổn định',fluctuating:'Biến động',left_chart:'Rời BXH'};
+const labels={insufficient_data:'Chưa đủ lịch sử để xác định xu hướng',rising:'Tăng hạng',falling:'Giảm hạng',stable:'Ổn định',fluctuating:'Biến động',left_chart:'Rời BXH'};
 const kinds={editorial:'Biên tập',chart_mirror:'Bản sao BXH',unknown:'Chưa phân loại',genre_collection:'Theo thể loại'};
 const displayNames=new Intl.DisplayNames(['vi'],{type:'region'}),countryName=c=>{try{return displayNames.of(c)||c;}catch{return c;}};
 const fmt=n=>n==null?'—':typeof n==='number'?n.toLocaleString('vi-VN',{maximumFractionDigits:2}):String(n);
 const flag=c=>/^[A-Z]{2}$/.test(c||'')?String.fromCodePoint(...[...c].map(x=>127397+x.charCodeAt(0))):'◎';
 const safeURL=u=>{try{const x=new URL(u);return ['https:','http:'].includes(x.protocol)?x.href:null;}catch{return null;}};
 let feature='home',requestId=0,worldPromise,selectedCountry=null;const cache=new Map();
-function params(){const p=new URLSearchParams({days:$('#days').value});if($('#as-of').value)p.set('as_of',$('#as-of').value);return p;}
+function displayDate(iso) {
+ const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||'');
+ return match ? [match[3],match[2],match[1]].join('/') : '';
+}
+function readDate(value) {
+ const match=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+ if(!match)return '';
+ const iso=[match[3],match[2],match[1]].join('-');
+ const date=new Date(iso+'T00:00:00Z');
+ return !Number.isNaN(date.valueOf())&&date.toISOString().slice(0,10)===iso?iso:'';
+}
+function validateDate() {
+ const input=$('#as-of');
+ input.setCustomValidity(input.value.trim()&&!readDate(input.value)?'Nhập ngày hợp lệ theo định dạng DD/MM/YYYY.':'');
+ return input.reportValidity();
+}
+function editDate(event) {
+ const input=event.currentTarget;
+ const digits=/^(\d{2})(\d{2})(\d{4})$/.exec(input.value);
+ if(digits)input.value=digits.slice(1).join('/');
+ input.setCustomValidity('');
+}
+function params(){
+ const p=new URLSearchParams({days:$('#days').value});
+ const iso=readDate($('#as-of').value);
+ if(iso)p.set('as_of',iso);
+ return p;
+}
 async function api(path){const hit=cache.get(path);if(hit&&Date.now()-hit.time<30000)return hit.value;const promise=fetch(path).then(async r=>{const data=await r.json();if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'Chưa tải được dữ liệu.');return data;});cache.set(path,{time:Date.now(),value:promise});if(cache.size>24)cache.delete(cache.keys().next().value);try{return await promise;}catch(e){cache.delete(path);throw e;}}
 function link(url,text){const href=safeURL(url);if(!href)return el('small','Chưa có liên kết từ nguồn');const a=el('a',text);a.href=href;a.target='_blank';a.rel='noopener noreferrer';return a;}
 function song(x){const box=el('div');box.className='track-title';let art;const image=safeURL(x.thumbnail);if(image){art=el('img');art.src=image;art.loading='lazy';art.alt='';art.addEventListener('error',()=>{art.replaceWith(Object.assign(el('span','♫'),{className:'cover'}));},{once:true});}else art=el('span','♫');art.className='cover';const text=el('div');text.className='track-text';text.append(el('b',x.title||'Chưa rõ tên'),el('small',Array.isArray(x.artists)?x.artists.join(', '):x.artists||''));box.append(art,text);return box;}
@@ -36,7 +63,7 @@ function countryDetail(host,code,item){
  identity.append(codeLabel,el('h3',countryName(code)));head.append(identity,close);box.append(head);
  close.onclick=()=>{selectedCountry=null;host.replaceChildren(countryPlaceholder());host.parentElement.querySelectorAll('.country.selected').forEach(p=>p.classList.remove('selected'));};
  if(!item){box.append(el('p','Chưa có dữ liệu trong khoảng đã chọn.'));host.replaceChildren(box);return;}
- const meta=el('p',`${item.source_count||1} nguồn · ${item.chart_date||'Chưa rõ kỳ'}`);meta.className='country-meta';
+ const meta=el('p',`${item.source_count||1} nguồn · ${displayDate(item.chart_date)||'Chưa rõ kỳ'}`);meta.className='country-meta';
  const winner=el('div');winner.className='country-winner';winner.append(el('h4','Bài nổi bật'),song(item),listen(item));
  const sources=el('div');sources.className='source-list';
  (item.sources||[item.source]).filter(Boolean).forEach(s=>sources.append(badge(platforms[s]||s)));
@@ -89,7 +116,7 @@ async function home(out,id){
  grid.append(globe);if(id===requestId)out.append(grid);
 }
 function playlistDetails(x){const d=el('details');d.append(el('summary',`${fmt(x.playlist_count)} playlist · Xem danh sách`));for(const p of x.playlists||[]){const row=el('div');row.className='membership';row.append(link(p.url,p.name+' ↗'),el('small',`${platforms[p.source]||p.source} · ${kinds[p.type]||p.type} · ${p.position?'Vị trí #'+p.position:'Chưa rõ vị trí'}${p.size?' / '+p.size:''}`));if(p.last_seen)row.append(el('small','Thấy gần nhất: '+new Date(p.last_seen).toLocaleString('vi-VN')));d.append(row);}return d;}
-function lifecycleTable(data){return table(['Bài hát','Bảng xếp hạng','Hạng tốt nhất','Xu hướng','Lịch sử','Nghe nhạc'],data.items.map(x=>{const h=el('details');h.append(el('summary',`${x.observations} quan sát`));const text=el('p',(x.history||[]).map(r=>(r.period||('Crawl '+(r.crawled_at||'').slice(0,10)))+' · #'+r.rank).join(' → '));text.className='report-meta';h.append(text,el('small',x.reason));return[song(x),chartName(x),'#'+x.best_rank,badge(labels[x.status]||x.status,x.status),h,listen(x)];}));}
+function lifecycleTable(data){return table(['Bài hát','Bảng xếp hạng','Hạng tốt nhất','Xu hướng','Lịch sử','Nghe nhạc'],data.items.map(x=>{const h=el('details');h.append(el('summary',`${x.observations} quan sát`));const text=el('p',(x.history||[]).map(r=>(displayDate(r.period)||('Crawl '+(displayDate((r.crawled_at||'').slice(0,10))||'chưa rõ ngày')))+' · #'+r.rank).join(' → '));text.className='report-meta';h.append(text,el('small',x.reason));return[song(x),chartName(x),'#'+x.best_rank,badge(labels[x.status]||x.status,x.status),h,listen(x)];}));}
 function renderReport(host,r){
  host.replaceChildren(stats([['Bình luận trong mẫu',r.sample_size],['Chủ đề',r.topics.length],['Cụm từ',r.keywords.length]]));
  host.append(el('h3','Cụm từ nổi bật'));
@@ -143,7 +170,7 @@ async function load(){
    else out.append(table(['Hạng','Bài hát','Số playlist','Danh sách playlist','Nghe nhạc'],data.items.map((x,i)=>[i+1,song(x),x.playlist_count,playlistDetails(x),listen(x)])));
   }else if(feature==='countries'){
    const workspace=await countryWorkspace(data.items);if(id!==requestId)return;
-   out.append(workspace,table(['Quốc gia','Bài nổi bật','Nguồn','Kỳ gần nhất','Nghe nhạc'],data.items.map(x=>[countryName(x.country),song(x),(x.sources||[x.source]).map(s=>platforms[s]||s).join(', '),x.chart_date,listen(x)])));
+   out.append(workspace,table(['Quốc gia','Bài nổi bật','Nguồn','Kỳ gần nhất','Nghe nhạc'],data.items.map(x=>[countryName(x.country),song(x),(x.sources||[x.source]).map(s=>platforms[s]||s).join(', '),displayDate(x.chart_date),listen(x)])));
    $('#coverage').textContent=`${data.items.length} quốc gia · ${data.sources?.length||0} nguồn`;
   }else{
    out.append(lifecycleTable(data));if(!data.items.length)out.append(empty('Chưa có thứ hạng trong khoảng đã chọn.'));
@@ -151,7 +178,7 @@ async function load(){
   }
  }catch(e){if(id!==requestId)return;$('#status').textContent=e.message||'Chưa tải được kết quả.';$('#status').classList.add('error');out.replaceChildren(empty('Chưa đọc được dữ liệu. Vui lòng thử lại.'));}
 }
-function navigate(next){if(!titles[next])return;feature=next;document.body.dataset.feature=feature;document.querySelectorAll('[data-feature]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.feature===feature)));history.replaceState(null,'','#'+feature);load();}
-document.querySelectorAll('[data-feature]').forEach(b=>b.onclick=()=>navigate(b.dataset.feature));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));$('.brand').onclick=e=>{e.preventDefault();navigate('home');};$('#filters').onsubmit=e=>{e.preventDefault();cache.clear();load();};$('#comment-sort').onchange=load;
+function navigate(next){if(!titles[next]||!validateDate())return;feature=next;document.body.dataset.feature=feature;document.querySelectorAll('[data-feature]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.feature===feature)));history.replaceState(null,'','#'+feature);load();}
+document.querySelectorAll('[data-feature]').forEach(b=>b.onclick=()=>navigate(b.dataset.feature));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));$('.brand').onclick=e=>{e.preventDefault();navigate('home');};$('#as-of').oninput=editDate;$('#filters').onsubmit=e=>{e.preventDefault();if(!validateDate())return;cache.clear();load();};$('#comment-sort').onchange=()=>{if(validateDate())load();};
 try{if(localStorage.getItem('music-theme')==='light')document.body.classList.add('light');}catch{}
-$('#theme-toggle').onclick=()=>{document.body.classList.toggle('light');try{localStorage.setItem('music-theme',document.body.classList.contains('light')?'light':'dark');}catch{}};$('#help').onclick=()=>$('#help-dialog').showModal();$('#close-help').onclick=()=>$('#help-dialog').close();$('#as-of').value=new Date().toISOString().slice(0,10);navigate(titles[location.hash.slice(1)]?location.hash.slice(1):'home');
+$('#theme-toggle').onclick=()=>{document.body.classList.toggle('light');try{localStorage.setItem('music-theme',document.body.classList.contains('light')?'light':'dark');}catch{}};$('#help').onclick=()=>$('#help-dialog').showModal();$('#close-help').onclick=()=>$('#help-dialog').close();$('#as-of').value=displayDate(new Date().toISOString().slice(0,10));navigate(titles[location.hash.slice(1)]?location.hash.slice(1):'home');
